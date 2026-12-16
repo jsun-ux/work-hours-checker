@@ -1235,14 +1235,17 @@ function renderSimAndTable(){
 
     // 언플러그/패스 날: 아직 안 지난 날만 시간 조정 가능, 지난(완료된) 날은 글자로만 표시
     const partialEnd = state.partialCheckoutOverrides[en.dateStr] || blockEndTime || '18:00';
-    const startHtml = (isPartialNote && !en.start)
+    // 재택·연차(휴가) 날은 출퇴근 기록이 없어도 09:00~18:00으로 표시
+    const isFixedDay = !isOff && !isPartialNote && !!en.status && /재택|연차|휴가/.test(en.status);
+    const startHtml = (isFixedDay && !en.start) ? '<span class="num">09:00</span>'
+      : (isPartialNote && !en.start)
       ? (en.isPast ? `<span class="num">${effectiveArrival}</span>` : timeSelectHTML('arrival', en.dateStr, effectiveArrival))
       : (en.start ? `<span class="num">${escapeHtml(shortTime(en.start))}</span>` : dash);
     const endHtml = isPartialNote
       ? (en.isPast ? `<span class="num">${partialEnd}</span>` : timeSelectHTML('partialCheckout', en.dateStr, partialEnd))
       : (todayCheckoutHours !== null && !isOff)
         ? timeSelectHTML('checkout', en.dateStr, effectiveTodayCheckout)
-        : (en.end ? `<span class="num">${escapeHtml(shortTime(en.end))}</span>` : dash);
+        : (en.end ? `<span class="num">${escapeHtml(shortTime(en.end))}</span>` : (isFixedDay ? '<span class="num">18:00</span>' : dash));
 
     // 왼쪽 표시: 오늘 → 출근/재택 → 언플러그 순서
     const isTelework = !!en.status && /재택/.test(en.status);
@@ -1259,7 +1262,7 @@ function renderSimAndTable(){
     if (isHalfLeave && !isLeaveNote) tags.push(`<span class="tag tag-leave${pastCls}">반차</span>`);
     if (isPartialNote) tags.push(`<span class="tag tag-unplug${pastCls}">${kw}</span>`);
     const tagsHtml = tags.join('');
-    rowInfo[en.dateStr] = { effective, tagsHtml, start: en.start, isOff, isToday: en.isToday, weekday: en.weekday };
+    rowInfo[en.dateStr] = { effective, tagsHtml, start: en.start || (isFixedDay ? '09:00' : ''), isOff, isToday: en.isToday, weekday: en.weekday };
 
     const planBadge = ded > 0 ? `<span class="plan-badge">${planTypeLabel(ded)} −${ded}h</span>` : '';
     const dateHtml = (tags.length ? `<span class="m-flags">${tagsHtml}</span>` : '') +
