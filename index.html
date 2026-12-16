@@ -849,9 +849,12 @@ function parseAndBuildState(rows, meta){
       if (!isNaN(f)) hours = f * 24;
     }
     let status = '';
+    // 상태 메모만 가져오기 (기본·연장·야간 같은 숫자 칸은 메모가 아님)
     for (let i = row.length - 1; i >= 4; i--){
+      if (typeof row[i] === 'number') continue;
       const v = (row[i] || '').toString().trim();
-      if (v){ status = v; break; }
+      if (!v || /^-?[\d.:]+$/.test(v)) continue;
+      status = v; break;
     }
     raw.push({ dateStr, weekday, start, end, hours, status, ym: `${m[1]}-${m[2]}` });
   });
