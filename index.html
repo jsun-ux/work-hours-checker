@@ -150,7 +150,8 @@
   .tag-office{background:transparent;color:var(--ok);}
   .tag-remote{background:transparent;color:var(--brown);}
   .tag-leave{background:#ffe7d6;color:#e8590c;}
-  .tag-unplug{background:var(--accent-2);}
+  .tag-unplug{background:var(--accent-soft);color:var(--accent-ink);}
+  .tag-half{background:#fff3bf;color:#b07800;}
   .tag-leave.done{background:#ffe7d6;color:#e8590c;}
   .tag-unplug.done{background:var(--accent-soft);color:var(--accent-ink);}
 
@@ -1274,7 +1275,7 @@ function renderSimAndTable(){
     if (isTelework) tags.push(`<span class="tag tag-remote${doneCls}">재택</span>`);
     else if (isLeaveNote) tags.push(`<span class="tag tag-leave${pastCls}">${/연차/.test(en.status) || !/휴가/.test(en.status) ? '연차' : '휴가'}</span>`);
     else if (isOfficeDay) tags.push(`<span class="tag tag-office${doneCls}">출근</span>`);
-    if (isHalfLeave && !isLeaveNote) tags.push(`<span class="tag tag-leave${pastCls}">반차</span>`);
+    if (isHalfLeave && !isLeaveNote) tags.push(`<span class="tag tag-half">반차</span>`);
     if (isPartialNote && !/반차|연차|휴가/.test(kw)) tags.push(`<span class="tag tag-unplug${pastCls}">${kw}</span>`);
     const tagsHtml = tags.join('');
     rowInfo[en.dateStr] = { effective, tagsHtml, start: en.start || (isFixedDay ? '09:00' : ''), isOff, isToday: en.isToday, weekday: en.weekday };
