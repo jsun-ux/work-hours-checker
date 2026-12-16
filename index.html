@@ -1224,6 +1224,7 @@ function renderSimAndTable(){
     else statusBadge = badge('muted', '예정');
 
     const noteParts = [];
+    let memoTime = '';
     if (en.status) noteParts.push(cleanNote(en.status).replace(/\d+\.\d{4,}/g, n => Number(n).toFixed(3)));
     if (en.isHoliday) noteParts.push(HOLIDAYS[en.dateStr]);
     if (en.isLaborDay) noteParts.push('근로자의 날');
@@ -1240,9 +1241,18 @@ function renderSimAndTable(){
     if (isOff) hoursHtml = dash;
     else if (ded > 0) hoursHtml = hoursBlock(effective.toFixed(2), `${base.toFixed(2)} − ${ded}h (${planTypeLabel(ded)})`, isAssumed);
     else if (partialEstimate){
-      hoursHtml = hoursBlock(base.toFixed(2), partialCheckoutHours !== null
-        ? `${effectiveArrival}~${state.partialCheckoutOverrides[en.dateStr]}`
-        : `출근 이후 ${partialMorningHours.toFixed(2)}\n+ ${kw} ${en.recordedHours.toFixed(2)}`, true);
+      // 호버 설명: 몇 시~몇 시 근무 + 몇 시~몇 시 반차/언플러그 등
+      const fmtHM = h => { const m = Math.round(h * 60); return `${pad2(Math.floor(m / 60) % 24)}:${pad2(m % 60)}`; };
+      const arr = effectiveArrival;
+      const workEnd = state.partialCheckoutOverrides[en.dateStr]
+        || (timeRangeMatch ? `${timeRangeMatch[1].padStart(2, '0')}:${timeRangeMatch[2]}` : blockEndTime);
+      let leaveRange;
+      if (timeRangeMatch) leaveRange = `${timeRangeMatch[1].padStart(2, '0')}:${timeRangeMatch[2]}~${timeRangeMatch[3].padStart(2, '0')}:${timeRangeMatch[4]}`;
+      else if (/오전/.test(en.status)) leaveRange = `${fmtHM(hourOf(arr) - en.recordedHours)}~${arr}`;
+      else leaveRange = `${workEnd}~${fmtHM(hourOf(workEnd) + en.recordedHours)}`;
+      if (!timeRangeMatch) memoTime = ` ${leaveRange}`;   // 반차처럼 메모에 시간이 없으면 상태 메모에도 시간 붙이기
+      hoursHtml = hoursBlock(base.toFixed(2),
+        `근무 ${arr}~${workEnd} (${(base - en.recordedHours).toFixed(2)}h)\n${kw} ${leaveRange} (${en.recordedHours.toFixed(2)}h)`, true);
     }
     else if (todayCheckoutHours !== null) hoursHtml = hoursBlock(base.toFixed(2), `${shortTime(en.start) || '?'}~${effectiveTodayCheckout}`, true);
     else if (isAssumed) hoursHtml = hoursBlock(base.toFixed(2), '', true);
@@ -1287,6 +1297,7 @@ function renderSimAndTable(){
     const rd = Math.round(diff * 100);
     const diffHtml = `<span class="diff num ${isOff ? 'muted' : (rd < 0 ? 'neg' : 'pos')}">${fmtSigned(diff)}</span>`;
 
+    if (memoTime && noteParts.length) noteParts[0] += memoTime;
     const noteText = noteParts.join(' · ');
     rowsHtml.push(`<tr class="${rowClass.join(' ')}" data-date="${en.dateStr}">
       <td class="c-flag"><div class="flags">${tagsHtml}</div></td>
