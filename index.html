@@ -149,7 +149,7 @@
   .tag-today{background:#ef4444;}
   .tag-office{background:transparent;color:var(--ok);}
   .tag-remote{background:transparent;color:var(--brown);}
-  .tag-leave{background:#f97316;color:#fff;}
+  .tag-leave{background:#ffe7d6;color:#e8590c;}
   .tag-unplug{background:var(--accent-2);}
   .tag-leave.done{background:#ffe7d6;color:#e8590c;}
   .tag-unplug.done{background:var(--accent-soft);color:var(--accent-ink);}
@@ -421,7 +421,7 @@
         </div>
         <div class="form-error" id="planError" role="alert"></div>
         <ul class="chips" id="planList"></ul>
-        <div class="field-label">③ 언플러그·패스 날 출근한 시간</div>
+        <div class="field-label">③ 반차·패스·언플러그 날 출근 시간</div>
         <div id="mandatoryStartWrap" class="unplug-note"><span id="mandatoryStartDesc"></span></div>
         <div class="sim">
           <div class="sim-row"><span>예상 월말 근무시간</span><b class="num" id="simProjected">-</b></div>
@@ -1117,37 +1117,52 @@ function renderSimAndTable(){
 
     // 언플러그/패스 같은 "부분 시간대 메모"는 하루 전체가 아니라 그 중 일부 구간(예: 2h)만 기록된 것.
     // 출근 시각부터 언플러그 시작 전까지를 따로 더해서 그날 근무시간을 재구성한다.
-    const partialKeywordMatch = en.status ? en.status.match(/언플러그|패스/) : null;
-    const isPartialNote = !!partialKeywordMatch && en.recordedHours < 8;
-    const kw = isPartialNote ? partialKeywordMatch[0] : '';
+    // 부분 시간 메모: 언플러그·패스·조기퇴근·팀웍데이·반차처럼 하루 중 일부만 기록된 날
+    // (메모에 시간대가 있거나 반차/패스 등 키워드가 있고, 기록 시간이 8시간 미만)
+    const timeRangeMatch = en.status ? en.status.match(/(\d{1,2}):(\d{2})\s*~\s*(\d{1,2}):(\d{2})/) : null;
+    const partialKeywordMatch = en.status ? en.status.match(/언플러그|생일조기퇴근|조기퇴근|팀웍데이|반차|패스|연차|휴가/) : null;
+    const isPartialNote = !isOff && !!en.status && !/재택/.test(en.status) && en.recordedHours < 8 && (!!timeRangeMatch || !!partialKeywordMatch);
+    const kw = !isPartialNote ? '' : (partialKeywordMatch ? partialKeywordMatch[0]
+      : (cleanNote(en.status).split(/[\s(]/)[0] || '부분'));
+    // 실제 출근·퇴근 기록이 다 있으면 기록된 시간에 이미 다 포함됨 → 그대로 사용
+    const partialComplete = isPartialNote && !!en.start && !!en.end;
+    const partialEstimate = isPartialNote && !partialComplete;
 
     // 언플러그/패스 날짜별 출근시각: 날짜별로 정한 값이 있으면 그걸, 없으면 기본값
-    const effectiveArrival = isPartialNote ? (state.mandatoryStartOverrides[en.dateStr] || state.mandatoryDefaultStart) : null;
-    if (isPartialNote && !en.isPast){
+    const effectiveArrival = !isPartialNote ? null
+      : (en.start ? shortTime(en.start) : (state.mandatoryStartOverrides[en.dateStr] || state.mandatoryDefaultStart));
+    if (partialEstimate && !en.isPast && !en.start){
       upcomingPartialDates.push({ dateLabel: fmtDate(en.dateStr), keyword: kw, arrival: effectiveArrival, rawDate: en.dateStr });
     }
 
-    let partialMorningHours = 0;
-    let blockEndTime = null; // 언플러그/패스 구간이 끝나는 시각(메모에서 파싱) - 퇴근시각 기본값
-    if (isPartialNote){
-      const [mh, mm] = effectiveArrival.split(':').map(Number);
-      const mandatoryStartHour = mh + mm / 60;
-      const timeMatch = en.status.match(/(\d{1,2}):(\d{2})\s*~\s*(\d{1,2}):(\d{2})/);
-      if (timeMatch){
-        const blockStartHour = parseInt(timeMatch[1], 10) + parseInt(timeMatch[2], 10) / 60;
-        partialMorningHours = workHoursBetween(mandatoryStartHour, blockStartHour);
-        blockEndTime = `${timeMatch[3].padStart(2, '0')}:${timeMatch[4].padStart(2, '0')}`;
+    let partialMorningHours = 0;   // 출근 이후 실제로 일하는 시간 (부분 시간 메모 제외)
+    let blockEndTime = null;       // 퇴근칸 기본값
+    let blockStart = null, blockEnd = null;
+    if (partialEstimate){
+      const arrivalHour = hourOf(effectiveArrival);
+      if (timeRangeMatch){
+        blockStart = parseInt(timeRangeMatch[1], 10) + parseInt(timeRangeMatch[2], 10) / 60;
+        blockEnd = parseInt(timeRangeMatch[3], 10) + parseInt(timeRangeMatch[4], 10) / 60;
+        partialMorningHours = workHoursBetween(arrivalHour, blockStart);
+        // 조기퇴근처럼 메모 구간이 퇴근시간(18시)까지면 실제로 나가는 시각은 구간 시작
+        blockEndTime = blockEnd >= 18
+          ? `${timeRangeMatch[1].padStart(2, '0')}:${timeRangeMatch[2].padStart(2, '0')}`
+          : `${timeRangeMatch[3].padStart(2, '0')}:${timeRangeMatch[4].padStart(2, '0')}`;
       } else {
-        partialMorningHours = 4; // 시간 정보를 못 찾으면 기본값
+        // 반차처럼 시간대가 없으면: 출근(기본 10:00)부터 나머지 시간(8h - 인정시간)을 일한다고 봄
+        partialMorningHours = Math.max(0, 8 - en.recordedHours);
+        const t = earliestCheckoutFor(arrivalHour, partialMorningHours);
+        blockEndTime = toHHMM5(t === null ? 23.9 : t);
       }
     }
 
-    // 언플러그/패스 날의 퇴근시각을 직접 정했으면 출근~퇴근 실차이로 계산
+    // 퇴근시각을 직접 정했으면: 출근~퇴근 중 실제 일한 시간(메모 구간과 겹치는 건 제외) + 메모 인정시간
     let partialCheckoutHours = null;
-    if (isPartialNote && state.partialCheckoutOverrides[en.dateStr]){
-      const [ch, cm] = state.partialCheckoutOverrides[en.dateStr].split(':').map(Number);
-      const [ah, am] = effectiveArrival.split(':').map(Number);
-      partialCheckoutHours = workHoursBetween(ah + am / 60, ch + cm / 60);
+    if (partialEstimate && state.partialCheckoutOverrides[en.dateStr]){
+      const a = hourOf(effectiveArrival), c = hourOf(state.partialCheckoutOverrides[en.dateStr]);
+      let worked = workHoursBetween(a, c);
+      if (blockStart !== null) worked -= Math.max(0, workHoursBetween(Math.max(a, blockStart), Math.min(c, blockEnd)));
+      partialCheckoutHours = Math.max(0, worked) + en.recordedHours;
     }
 
     // 오늘 아직 퇴근 전이면, 퇴근란의 예상 퇴근시각(기본 18:00)으로 예상 근무시간 계산
@@ -1168,7 +1183,7 @@ function renderSimAndTable(){
     let base;
     let isAssumed = false;
     if (isOff) base = 0;
-    else if (isPartialNote){
+    else if (partialEstimate){
       base = partialCheckoutHours !== null ? partialCheckoutHours : (en.recordedHours + partialMorningHours);
       isAssumed = true;
     }
@@ -1223,7 +1238,7 @@ function renderSimAndTable(){
     let hoursHtml;
     if (isOff) hoursHtml = dash;
     else if (ded > 0) hoursHtml = hoursBlock(effective.toFixed(2), `${base.toFixed(2)} − ${ded}h (${planTypeLabel(ded)})`, isAssumed);
-    else if (isPartialNote){
+    else if (partialEstimate){
       hoursHtml = hoursBlock(base.toFixed(2), partialCheckoutHours !== null
         ? `${effectiveArrival}~${state.partialCheckoutOverrides[en.dateStr]}`
         : `출근 이후 ${partialMorningHours.toFixed(2)}\n+ ${kw} ${en.recordedHours.toFixed(2)}`, true);
@@ -1238,10 +1253,10 @@ function renderSimAndTable(){
     // 재택·연차(휴가) 날은 출퇴근 기록이 없어도 09:00~18:00으로 표시
     const isFixedDay = !isOff && !isPartialNote && !!en.status && /재택|연차|휴가/.test(en.status);
     const startHtml = (isFixedDay && !en.start) ? '<span class="num">09:00</span>'
-      : (isPartialNote && !en.start)
+      : (partialEstimate && !en.start)
       ? (en.isPast ? `<span class="num">${effectiveArrival}</span>` : timeSelectHTML('arrival', en.dateStr, effectiveArrival))
       : (en.start ? `<span class="num">${escapeHtml(shortTime(en.start))}</span>` : dash);
-    const endHtml = isPartialNote
+    const endHtml = partialEstimate
       ? (en.isPast ? `<span class="num">${partialEnd}</span>` : timeSelectHTML('partialCheckout', en.dateStr, partialEnd))
       : (todayCheckoutHours !== null && !isOff)
         ? timeSelectHTML('checkout', en.dateStr, effectiveTodayCheckout)
@@ -1260,7 +1275,7 @@ function renderSimAndTable(){
     else if (isLeaveNote) tags.push(`<span class="tag tag-leave${pastCls}">${/연차/.test(en.status) || !/휴가/.test(en.status) ? '연차' : '휴가'}</span>`);
     else if (isOfficeDay) tags.push(`<span class="tag tag-office${doneCls}">출근</span>`);
     if (isHalfLeave && !isLeaveNote) tags.push(`<span class="tag tag-leave${pastCls}">반차</span>`);
-    if (isPartialNote) tags.push(`<span class="tag tag-unplug${pastCls}">${kw}</span>`);
+    if (isPartialNote && !/반차|연차|휴가/.test(kw)) tags.push(`<span class="tag tag-unplug${pastCls}">${kw}</span>`);
     const tagsHtml = tags.join('');
     rowInfo[en.dateStr] = { effective, tagsHtml, start: en.start || (isFixedDay ? '09:00' : ''), isOff, isToday: en.isToday, weekday: en.weekday };
 
